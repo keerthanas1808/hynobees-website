@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import "./HynobeesWebsite.css";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { getCountries, getCountryCallingCode } from "libphonenumber-js/max";
 import { normalizeMobile } from "../../shared/mobile.js";
@@ -121,6 +122,22 @@ const quickFacts: Array<{ title: string; detail: string }> = [
   { title: "Apps & BI", detail: "Insights, UX, and automation" },
 ];
 
+const serviceGroups = [
+  { title: "ERP & enterprise systems", image: "/images/hynobees-erp.webp", alt: "Illustrative industrial engineer using a tablet on a modern manufacturing floor", items: [services[0], services[1], services[2], services[8]] },
+  { title: "Digital, data & integration", image: "/images/hynobees-apps.webp", alt: "Illustrative technology specialists working with analytics and software", items: [services[3], services[4], services[5], services[6], services[7]] },
+  { title: "Cloud & infrastructure", image: "/images/hynobees-cloud.webp", alt: "Illustrative data center with modern server racks and an infrastructure engineer", items: [services[9], services[10]] },
+];
+
+const navigation = [
+  { label: "About", href: "#about" },
+  { label: "Services", href: "#services" },
+  { label: "Why Hynobees", href: "#why" },
+  { label: "Contact", href: "#contact" },
+];
+
+const EMPLOYEE_PORTAL_URL = "https://portal.hynobees.com";
+const employeePortalEnabled = import.meta.env.VITE_EMPLOYEE_PORTAL_ENABLED === "true";
+
 const initialForm: FormState = {
   name: "",
   email: "",
@@ -138,6 +155,31 @@ const phoneCountries = getCountries()
 
 export default function HynobeesWebsite() {
   const [form, setForm] = useState<FormState>(initialForm);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const siteRef = useRef<HTMLDivElement>(null);
+  const [compactChallenge, setCompactChallenge] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 500px)").matches);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 500px)");
+    const update = () => setCompactChallenge(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined" || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("hs-entered");
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    siteRef.current?.querySelectorAll(".hs-reveal").forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, []);
   const [emailTouched, setEmailTouched] = useState(false);
   const emailError = (emailTouched || form.email.length > 0) && !isValidEmail(form.email);
   const phoneError = normalizeMobile(form.phone, form.phoneCountry) === null;
@@ -192,235 +234,180 @@ export default function HynobeesWebsite() {
     }
   };
 
+  const employeeLink = employeePortalEnabled ? (
+    <a className="hs-button hs-button-outline hs-employee" href={EMPLOYEE_PORTAL_URL}>Employee Login</a>
+  ) : (
+    <button className="hs-button hs-button-outline hs-employee" type="button" disabled title="Employee portal is not yet available">Employee Login</button>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-950/85 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-30 w-30 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/5">
-              <img
-                src="/HynobeesLogo.jpeg"
-                alt="Hynobees logo"
-                className="h-full w-full object-contain scale-140"
-              />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">Hynobees</h1>
-              <p className="text-sm text-slate-300">
-                IT Services &amp; Enterprise Solutions
-              </p>
+    <div className="hynobees-site" ref={siteRef}>
+      <a className="hs-skip" href="#main-content">Skip to content</a>
+      <header className="hs-header">
+        <div className="hs-container hs-header-inner">
+          <a className="hs-brand" href="#home" aria-label="Hynobees home" onClick={() => setMenuOpen(false)}>
+            <img src="/HynobeesLogo.jpeg" alt="Hynobees — Innovate. Connect. Thrive." width={1536} height={1024} />
+          </a>
+          <nav aria-label="Primary navigation" className="hs-desktop-nav">
+            {navigation.map((item) => <a key={item.href} href={item.href}>{item.label}</a>)}
+          </nav>
+          <div className="hs-desktop-actions">
+            {employeeLink}
+            <a className="hs-button hs-button-primary" href="#contact">Get in touch <span aria-hidden="true">↗</span></a>
+          </div>
+          <button
+            type="button"
+            className="hs-menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="hs-mobile-nav"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span className={menuOpen ? "hs-menu-icon is-open" : "hs-menu-icon"} aria-hidden="true"><i /><i /><i /></span>
+            {menuOpen ? "Close" : "Menu"}
+          </button>
+        </div>
+        <nav
+          id="hs-mobile-nav"
+          aria-label="Mobile navigation"
+          className="hs-mobile-nav"
+          hidden={!menuOpen}
+          onKeyDown={(event) => { if (event.key === "Escape") setMenuOpen(false); }}
+        >
+          <div className="hs-container hs-mobile-nav-inner">
+            {navigation.map((item) => <a key={item.href} href={item.href} onClick={() => setMenuOpen(false)}>{item.label}</a>)}
+            <div className="hs-mobile-actions">
+              {employeeLink}
+              <a className="hs-button hs-button-primary" href="#contact" onClick={() => setMenuOpen(false)}>Get in touch <span aria-hidden="true">↗</span></a>
             </div>
           </div>
-
-          <nav className="hidden items-center gap-6 md:flex">
-            <a className="text-sm text-slate-300 transition hover:text-white" href="#about">
-              About
-            </a>
-            <a className="text-sm text-slate-300 transition hover:text-white" href="#services">
-              Services
-            </a>
-            <a className="text-sm text-slate-300 transition hover:text-white" href="#contact">
-              Contact
-            </a>
-          </nav>
-
-          <a
-            href="#contact"
-            className="rounded-2xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm font-medium text-cyan-200 transition hover:bg-cyan-400/20"
-          >
-            Get in Touch
-          </a>
-        </div>
+        </nav>
       </header>
 
-      <main>
-        <section className="relative overflow-hidden border-b border-white/10">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(34,211,238,0.16),transparent_28%),radial-gradient(circle_at_left,rgba(59,130,246,0.12),transparent_24%)]" />
-
-          <div className="relative mx-auto grid max-w-7xl gap-14 px-6 py-20 lg:grid-cols-[1.15fr_0.85fr] lg:px-8 lg:py-28">
-            <div className="max-w-3xl">
-              <div className="mb-6 flex items-center gap-4">
-                <div className="inline-flex rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.2em] text-cyan-200">
-                  Enterprise Technology Services
-                </div>
-              </div>
-
-              <h2 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl lg:text-5xl lg:leading-[1.1]">
-                Reliable ERP, cloud, and application services for modern businesses.
-              </h2>
-
-              <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-300">
-                Hynobees delivers specialized IT services across QAD, SAP, integrations,
-                analytics, cloud platforms, and modern application development. We help
-                organizations improve stability, speed, and operational efficiency.
-              </p>
-
-              <div className="mt-8 flex flex-wrap gap-4">
-                <a
-                  href="#services"
-                  className="rounded-2xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:scale-[1.02]"
-                >
-                  View Services
-                </a>
-                <a
-                  href="#contact"
-                  className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/5"
-                >
-                  Request Consultation
-                </a>
-              </div>
-
-              <div className="mt-10 grid gap-4 sm:grid-cols-3">
-                {quickFacts.map((item) => (
-                  <div
-                    key={item.title}
-                    className="rounded-3xl border border-white/10 bg-white/5 p-5 backdrop-blur"
-                  >
-                    <p className="text-sm font-semibold text-white">{item.title}</p>
-                    <p className="mt-2 text-sm leading-6 text-slate-400">{item.detail}</p>
-                  </div>
-                ))}
+      <main id="main-content">
+        <section id="home" className="hs-hero">
+          <div className="hs-hero-glow" aria-hidden="true" />
+          <div className="hs-container hs-hero-grid">
+            <div className="hs-hero-copy">
+              <p className="hs-kicker hs-kicker-light"><span /> ERP · CLOUD · DIGITAL SOLUTIONS</p>
+              <h1>Technology that moves <span>your business forward.</span></h1>
+              <p className="hs-hero-description">Reliable ERP, cloud and application services for modern businesses. Hynobees delivers specialized IT expertise across QAD, SAP, integration, analytics and modern development.</p>
+              <div className="hs-hero-actions">
+                <a className="hs-button hs-button-primary hs-button-large" href="#services">Explore our services <span aria-hidden="true">↗</span></a>
+                <a className="hs-button hs-button-outline hs-button-large" href="#contact">Request consultation</a>
               </div>
             </div>
+            <div className="hs-hero-image">
+              <img src="/images/hynobees-hero.webp" alt="Illustrative technology team collaborating around enterprise software dashboards" width={1280} height={801} fetchPriority="high" decoding="async" />
+              <span className="hs-image-corner" aria-hidden="true" />
+            </div>
+          </div>
+          <div className="hs-container hs-quick-grid">
+            {quickFacts.map((fact) => (
+              <div className="hs-quick-item" key={fact.title}>
+                <span className="hs-quick-marker" aria-hidden="true" />
+                <div><strong>{fact.title}</strong><p>{fact.detail}</p></div>
+              </div>
+            ))}
+          </div>
+        </section>
 
-            <div className="grid gap-4">
+        <section id="about" className="hs-about hs-section">
+          <div className="hs-container">
+            <div className="hs-about-grid hs-reveal">
+              <div>
+                <p className="hs-kicker"><span /> ABOUT HYNOBEES</p>
+                <h2 className="hs-heading">Professional technology support built around business outcomes.</h2>
+              </div>
+              <div className="hs-about-content">
+                <p>Hynobees supports organizations with dependable enterprise services that strengthen business systems, simplify operations and enable continuous improvement.</p>
+                <p>Our focus is practical delivery, long-term value and solutions that fit real-world business environments.</p>
+                <ul className="hs-check-list">
+                  {capabilities.map((item) => <li key={item}><span aria-hidden="true">✓</span>{item}</li>)}
+                </ul>
+              </div>
+            </div>
+            <div className="hs-highlight-grid hs-reveal">
               {highlights.map((item) => (
-                <div
-                  key={item.title}
-                  className="rounded-3xl border border-white/10 bg-white/5 p-7 shadow-2xl shadow-cyan-950/20 backdrop-blur"
-                >
-                  <div className="mb-4 h-1.5 w-14 rounded-full bg-cyan-400" />
-                  <h3 className="text-xl font-semibold">{item.title}</h3>
-                  <p className="mt-3 text-sm leading-7 text-slate-300">{item.description}</p>
-                </div>
+                <article key={item.title} className="hs-highlight">
+                  <span className="hs-accent-line" aria-hidden="true" />
+                  <h3>{item.title}</h3>
+                  <p>{item.description}</p>
+                </article>
               ))}
             </div>
           </div>
         </section>
 
-        <section id="about" className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
-          <div className="grid gap-12 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
+        <section id="services" className="hs-services hs-section">
+          <div className="hs-container">
+            <div className="hs-section-intro hs-reveal">
+              <div>
+                <p className="hs-kicker"><span /> OUR SERVICES</p>
+                <h2 className="hs-heading">Expertise across the enterprise.</h2>
+              </div>
+              <p>Focused support, development and cloud services across enterprise applications and digital platforms.</p>
+            </div>
+            <div className="hs-service-grid">
+              {serviceGroups.map((group) => (
+                <article className="hs-service-card hs-reveal" key={group.title}>
+                  <div className="hs-service-image">
+                    <img src={group.image} alt={group.alt} width={960} height={640} loading="lazy" decoding="async" />
+                  </div>
+                  <div className="hs-service-body">
+                    <h3>{group.title}</h3>
+                    <ul>
+                      {group.items.map((item) => (
+                        <li key={item.title}>
+                          <h4>{item.title}</h4>
+                          <p>{item.description}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="hs-service-cta hs-reveal">
+              <p>Have a specific business or technology requirement?</p>
+              <a className="hs-button hs-button-dark" href="#contact">Discuss your project <span aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+        </section>
+
+        <section id="why" className="hs-why hs-section">
+          <div className="hs-why-glow" aria-hidden="true" />
+          <div className="hs-container hs-why-grid hs-reveal">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                About Hynobees
-              </p>
-              <h3 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-                Professional technology support built around business outcomes.
-              </h3>
-              <p className="mt-5 text-base leading-8 text-slate-300">
-                Hynobees supports organizations with dependable enterprise services that
-                strengthen business systems, simplify operations, and enable continuous
-                improvement. Our focus is on practical delivery, long-term value, and
-                solutions that fit real-world business environments.
-              </p>
+              <p className="hs-kicker hs-kicker-light"><span /> WHY HYNOBEES</p>
+              <h2>A dependable partner for enterprise transformation.</h2>
+              <p>We combine platform expertise, modern engineering practices and business-aware execution to help clients move faster with confidence.</p>
             </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {capabilities.map((point) => (
-                <div key={point} className="rounded-3xl border border-white/10 bg-slate-900 p-5">
-                  <div className="mb-3 text-cyan-300">•</div>
-                  <p className="text-sm leading-7 text-slate-200">{point}</p>
-                </div>
+            <div className="hs-differentiators">
+              {differentiators.map((item) => (
+                <div className="hs-differentiator" key={item}><span aria-hidden="true">✓</span><p>{item}</p></div>
               ))}
             </div>
           </div>
         </section>
 
-        <section id="services" className="border-y border-white/10 bg-white/5">
-          <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
-            <div className="max-w-3xl">
-              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                Service Portfolio
-              </p>
-              <h3 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-                Comprehensive enterprise IT services.
-              </h3>
-              <p className="mt-4 text-base leading-8 text-slate-300">
-                We provide focused support, development, and cloud services across
-                enterprise applications and digital platforms.
-              </p>
-            </div>
-
-            <div className="mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-              {services.map((service, index) => (
-                <div
-                  key={service.title}
-                  className="group rounded-3xl border border-white/10 bg-slate-950 p-7 transition hover:-translate-y-1 hover:border-cyan-400/40"
-                >
-                  <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-400/10 text-cyan-300">
-                    <span className="text-sm font-bold">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                  </div>
-                  <h4 className="text-lg font-semibold text-white">{service.title}</h4>
-                  <p className="mt-3 text-sm leading-7 text-slate-300">
-                    {service.description}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
-          <div className="rounded-[2rem] border border-white/10 bg-slate-900 p-8 lg:p-12">
-            <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
-              <div>
-                <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                  Why Choose Us
-                </p>
-                <h3 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-                  A dependable partner for enterprise transformation.
-                </h3>
-                <p className="mt-4 text-base leading-8 text-slate-300">
-                  We combine platform expertise, modern engineering practices, and
-                  business-aware execution to help clients move faster with confidence.
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                {differentiators.map((item) => (
-                  <div key={item} className="rounded-3xl border border-white/10 bg-white/5 p-5">
-                    <p className="text-sm font-medium leading-7 text-slate-200">{item}</p>
-                  </div>
-                ))}
+        <section id="contact" className="hs-contact hs-section">
+          <div className="hs-container hs-contact-grid">
+            <div className="hs-contact-copy hs-reveal">
+              <p className="hs-kicker"><span /> CONTACT US</p>
+              <h2 className="hs-heading">Let's discuss your next project.</h2>
+              <p>Whether you need enterprise application support, custom development, cloud services or integration expertise, Hynobees is ready to help.</p>
+              <div className="hs-contact-details">
+                <div><span>Email</span><strong>hr@hynobees.com</strong></div>
+                <div><span>Website</span><strong>www.hynobees.com</strong></div>
+                <div><span>Core services</span><p>QAD, SAP, QXtend, BI Reports, Angular, Kendo UI, AWS, Cloud &amp; DevOps</p></div>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section id="contact" className="mx-auto max-w-7xl px-6 py-20 lg:px-8">
-          <div className="rounded-[2rem] border border-cyan-400/20 bg-gradient-to-br from-cyan-400/10 to-blue-500/10 p-8 shadow-2xl shadow-cyan-950/20 lg:p-12">
-            <div className="grid gap-8 lg:grid-cols-2 lg:items-start">
-              <div>
-                <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-300">
-                  Contact Us
-                </p>
-                <h3 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Let us discuss your business requirements.
-                </h3>
-                <p className="mt-4 max-w-2xl text-base leading-8 text-slate-200">
-                  Whether you need enterprise application support, custom development,
-                  cloud services, or integration expertise, Hynobees is ready to help.
-                </p>
-
-                <div className="mt-8 rounded-3xl border border-white/10 bg-slate-950/70 p-6">
-                  <p className="text-sm text-slate-400">Email</p>
-                  <p className="mt-1 text-lg font-medium">hr@hynobees.com</p>
-                  <p className="mt-5 text-sm text-slate-400">Website</p>
-                  <p className="mt-1 text-lg font-medium">www.hynobees.com</p>
-                  <p className="mt-5 text-sm text-slate-400">Core Services</p>
-                  <p className="mt-1 text-sm leading-7 text-slate-300">
-                    QAD, SAP, QXtend, BI Reports, Angular, Kendo UI, AWS, Cloud &amp; DevOps
-                  </p>
-                </div>
-              </div>
-
+            <div className="hs-form-wrap hs-reveal">
               <form
                 onSubmit={handleSubmit}
-                className="rounded-3xl border border-cyan-400/20 bg-slate-950/80 p-6"
+                className="hs-enquiry-form rounded-3xl border border-white/10 bg-slate-950/80 p-6 sm:p-8"
               >
-                <h4 className="text-xl font-semibold text-white">Send an enquiry</h4>
+                <h4 className="text-2xl font-semibold tracking-tight text-white">Send an enquiry</h4>
                 <p className="mt-2 text-sm leading-6 text-slate-400">
                   Share your requirement with our team directly. We will respond to the contact details you provide.
                 </p>
@@ -534,7 +521,7 @@ export default function HynobeesWebsite() {
                     <Turnstile
                       ref={verification}
                       siteKey={enquirySiteKey}
-                      options={{ theme: "dark", size: "flexible", action: "enquiry" }}
+                      options={{ theme: "dark", size: compactChallenge ? "compact" : "flexible", action: "enquiry" }}
                       onSuccess={setToken}
                       onExpire={() => setToken("")}
                       onError={() => setToken("")}
@@ -553,7 +540,7 @@ export default function HynobeesWebsite() {
                     <button
                       type="submit"
                       disabled={isSending || !token || !enquirySiteKey}
-                      className="rounded-2xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 transition enabled:hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="hs-form-submit rounded-2xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 transition enabled:hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {isSending ? "Sending…" : "Send Enquiry"}
                     </button>
@@ -565,10 +552,14 @@ export default function HynobeesWebsite() {
         </section>
       </main>
 
-      <footer className="border-t border-white/10 px-6 py-8 lg:px-8">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 text-center text-sm text-slate-400 md:flex-row md:text-left">
+      <footer className="hs-footer">
+        <div className="hs-container hs-footer-main">
+          <a className="hs-brand" href="#home" aria-label="Hynobees home"><img src="/HynobeesLogo.jpeg" alt="Hynobees" width={1536} height={1024} /></a>
+          <nav aria-label="Footer navigation">{navigation.map((item) => <a key={item.href} href={item.href}>{item.label}</a>)}</nav>
+        </div>
+        <div className="hs-container hs-footer-bottom">
           <p>© {new Date().getFullYear()} Hynobees. All rights reserved.</p>
-          <p>Enterprise IT Services • QAD • SAP • Cloud • DevOps • AWS</p>
+          <p>Enterprise IT Services · QAD · SAP · Cloud · DevOps · AWS</p>
         </div>
       </footer>
     </div>
