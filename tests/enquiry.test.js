@@ -121,3 +121,18 @@ test("rejects invalid, fixed-line-only, toll-free, mismatched country and inject
     assert.equal(r.mail, undefined);
   }
 });
+
+test("email accepts conventional addresses, including plus addressing and subdomains", async () => {
+  for (const email of ["visitor+demo@example.invalid", "Visitor.Name@mail.example.invalid"]) {
+    const r = await run({ body: { ...validBody, email } });
+    assert.equal(r.code, 200);
+    assert.equal(r.mail.replyTo, email);
+  }
+});
+test("email rejects missing, malformed, dot errors and invalid domains before sending", async () => {
+  for (const email of ["", "name@", "name@example", "name@@example.invalid", "name..last@example.invalid", ".name@example.invalid", "name.@example.invalid", "name@example..invalid", "name@-example.invalid", "name@example_.invalid", "name@example.123", "name name@example.invalid"]) {
+    const r = await run({ body: { ...validBody, email } });
+    assert.equal(r.code, 400, email);
+    assert.equal(r.mail, undefined);
+  }
+});
