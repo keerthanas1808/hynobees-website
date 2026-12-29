@@ -11,13 +11,16 @@ const config = {
 };
 const validBody = { name: "Test Visitor", email: "visitor@example.invalid", company: "Test Company", message: "Synthetic enquiry", token: "test-token" };
 
-async function run({ body = validBody, method = "POST", origin = "https://www.hynobees.com", contentType = "application/json", env = config, claim = { success: true, hostname: "www.hynobees.com", action: "enquiry" }, fail = false, accepted = ["hr@hynobees.com"] } = {}) {
+async function run({ body = validBody, method = "POST", origin = "https://www.hynobees.com", contentType = "application/json", env = config, claim = { success: true, hostname: "www.hynobees.com", action: "enquiry" }, fail = false, accepted = ["hr@hynobees.com"], acknowledgementFail = false, acknowledgementAccepted } = {}) {
   let response;
-  let mail;
+  const mails = [];
+  const warnings = [];
+  let closed = false;
   let options;
   let verified = false;
   const handler = createEnquiryHandler({
     env,
+    warn: (warning) => warnings.push(warning),
     request: async (url, props) => {
       assert.equal(url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
       assert.equal(props.body.get("response"), "test-token");
@@ -27,10 +30,14 @@ async function run({ body = validBody, method = "POST", origin = "https://www.hy
     createTransport: (smtp) => {
       options = smtp;
       return { sendMail: async (value) => {
-        mail = value;
-        if (fail) throw new Error("secret must not be leaked");
-        return { accepted };
-      }, close() {} };
+        mails.push(value);
+        if (mails.length === 1) {
+          if (fail) throw new Error("secret must not be leaked");
+          return { accepted };
+        }
+        if (acknowledgementFail) throw new Error("secret must not be leaked");
+        return { accepted: acknowledgementAccepted ?? [value.to] };
+      }, close() { closed = true; } };
     },
   });
   const res = {
@@ -39,7 +46,7 @@ async function run({ body = validBody, method = "POST", origin = "https://www.hy
     json(payload) { response.payload = payload; return this; },
   };
   await handler({ method, headers: { origin, "content-type": contentType }, body }, res);
-  return { ...response, mail, options, verified };
+  return { ...response, mail: mails[0], mails, options, verified, warnings, closed };
 }
 test("valid submission uses fixed recipient and visitor reply-to, confirms after SMTP acceptance", async () => {
   const result = await run({ body: { ...validBody, to: "wrong@example.invalid", from: "wrong@example.invalid" } });
@@ -48,6 +55,8 @@ test("valid submission uses fixed recipient and visitor reply-to, confirms after
   assert.equal(result.mail.to, "hr@hynobees.com");
   assert.equal(result.mail.replyTo, validBody.email);
   assert.ok(result.mail.text.includes(validBody.message));
+  assert.equal(result.mails.length, 2);
+  assert.equal(result.closed, true);
   assert.equal(result.options.secure, true);
   assert.equal(result.options.tls.rejectUnauthorized, true);
 });
@@ -86,6 +95,8 @@ test("does not claim success after SMTP failure or rejection", async () => {
   for (const r of [await run({ fail: true }), await run({ accepted: [] })]) {
     assert.equal(r.code, 502);
     assert.deepEqual(r.payload, { ok: false });
+    assert.equal(r.mails.length, 1, "Do not acknowledge an enquiry not accepted by HR");
+    assert.equal(r.closed, true);
   }
 });
 
@@ -134,5 +145,43 @@ test("email rejects missing, malformed, dot errors and invalid domains before se
     const r = await run({ body: { ...validBody, email } });
     assert.equal(r.code, 400, email);
     assert.equal(r.mail, undefined);
+  }
+});
+
+
+test("sends a branded acknowledgement only to the validated visitor email after HR acceptance", async () => {
+  const body = { ...validBody, email: "Visitor+demo@example.invalid", name: "<img src=secret>", message: "private message marker", company: "private company marker", phone: "8123456789", phoneCountry: "IN", to: "other@example.invalid", replyTo: "other@example.invalid" };
+  const r = await run({ body });
+  assert.equal(r.code, 200);
+  assert.equal(r.mails.length, 2);
+  const [notification, acknowledgement] = r.mails;
+  assert.equal(notification.to, "hr@hynobees.com");
+  assert.equal(notification.replyTo, body.email);
+  assert.equal(acknowledgement.to, body.email);
+  assert.equal(acknowledgement.replyTo, "hr@hynobees.com");
+  assert.deepEqual(acknowledgement.from, { name: "Hynobees", address: config.ENQUIRY_SMTP_USER });
+  assert.equal(acknowledgement.subject, "Thank you for contacting Hynobees");
+  assert.equal(acknowledgement.headers["Auto-Submitted"], "auto-replied");
+  assert.equal(acknowledgement.disableFileAccess, true);
+  assert.equal(acknowledgement.disableUrlAccess, true);
+  for (const content of [acknowledgement.text, acknowledgement.html]) {
+    assert.ok(content.includes("We have received your enquiry."));
+    for (const value of [body.name, body.message, body.company, body.phone, body.token]) {
+      assert.ok(!content.includes(value), "Avoid reflecting submitted data");
+    }
+  }
+  assert.deepEqual(r.warnings, []);
+});
+
+test("acknowledgement SMTP errors and rejections do not fail an already accepted HR enquiry", async () => {
+  for (const option of [{ acknowledgementFail: true }, { acknowledgementAccepted: [] }, { acknowledgementAccepted: ["not-the-visitor@example.invalid"] }]) {
+    const r = await run(option);
+    assert.equal(r.code, 200);
+    assert.deepEqual(r.payload, { ok: true });
+    assert.equal(r.mails.length, 2);
+    assert.equal(r.warnings.length, 1);
+    assert.ok(!r.warnings[0].includes("secret"));
+    assert.ok(!r.warnings[0].includes(validBody.email));
+    assert.equal(r.closed, true);
   }
 });
