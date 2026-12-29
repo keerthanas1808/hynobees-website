@@ -115,6 +115,10 @@ const quickFacts: Array<{ title: string; detail: string }> = [
   { title: "Apps & BI", detail: "Insights, UX, and automation" },
 ];
 
+// Enable only after the separate payroll portal has passed its production security checks.
+const EMPLOYEE_PORTAL_URL = "https://portal.hynobees.com";
+const employeePortalEnabled = import.meta.env.VITE_EMPLOYEE_PORTAL_ENABLED === "true";
+
 const initialForm: FormState = {
   name: "",
   email: "",
@@ -158,7 +162,7 @@ export default function HynobeesWebsite() {
   return (
     <div className="min-h-screen bg-slate-950 text-white">
       <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-950/85 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-8">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-5 lg:px-8">
           <div className="flex items-center gap-3">
             <div className="flex h-30 w-30 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/5">
               <img
@@ -187,12 +191,31 @@ export default function HynobeesWebsite() {
             </a>
           </nav>
 
-          <a
-            href="#contact"
-            className="rounded-2xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm font-medium text-cyan-200 transition hover:bg-cyan-400/20"
-          >
-            Get in Touch
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {employeePortalEnabled ? (
+              <a
+                href={EMPLOYEE_PORTAL_URL}
+                className="rounded-2xl border border-white/15 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/5"
+              >
+                Employee Login
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                title="Employee portal is not yet available"
+                className="cursor-not-allowed rounded-2xl border border-white/15 px-4 py-2 text-sm font-medium text-slate-400"
+              >
+                Employee Login
+              </button>
+            )}
+            <a
+              href="#contact"
+              className="rounded-2xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm font-medium text-cyan-200 transition hover:bg-cyan-400/20"
+            >
+              Get in Touch
+            </a>
+          </div>
         </div>
       </header>
 
