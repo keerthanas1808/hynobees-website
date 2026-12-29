@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useRef, useState } from "react";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 
 type FormState = {
   name: string;
@@ -122,26 +123,16 @@ const initialForm: FormState = {
   message: "",
 };
 
-function buildMailtoLink(form: FormState): string {
-  const subject = encodeURIComponent(`Enquiry from ${form.name || "Website Visitor"}`);
-  const body = encodeURIComponent(
-    [
-      `Name: ${form.name}`,
-      `Email: ${form.email}`,
-      `Company: ${form.company}`,
-      "",
-      "Message:",
-      form.message,
-    ].join("\n")
-  );
-
-  return `mailto:hr@hynobees.com?subject=${subject}&body=${body}`;
-}
+const enquirySiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
 
 export default function HynobeesWebsite() {
   const [form, setForm] = useState<FormState>(initialForm);
 
-  const mailtoHref = useMemo(() => buildMailtoLink(form), [form]);
+  const [token, setToken] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const verification = useRef<TurnstileInstance>(null);
+  const submitInFlight = useRef(false);
 
   const handleChange = (
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -150,9 +141,34 @@ export default function HynobeesWebsite() {
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    window.location.href = buildMailtoLink(form);
+    if (!token || !enquirySiteKey || submitInFlight.current) return;
+    submitInFlight.current = true;
+    setIsSending(true);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/enquiry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ ...form, token }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const result = await response.json();
+      if (!response.ok || result.ok !== true) {
+        setNotice({ kind: "error", text: "Your enquiry could not be confirmed. Please try again or email hr@hynobees.com." });
+        return;
+      }
+      setForm(initialForm);
+      setNotice({ kind: "success", text: "Thank you! Your enquiry has been sent. Our team will contact you soon." });
+    } catch {
+      setNotice({ kind: "error", text: "Your enquiry could not be confirmed. Please try again or email hr@hynobees.com." });
+    } finally {
+      setToken("");
+      verification.current?.reset();
+      submitInFlight.current = false;
+      setIsSending(false);
+    }
   };
 
   return (
@@ -385,14 +401,15 @@ export default function HynobeesWebsite() {
               >
                 <h4 className="text-xl font-semibold text-white">Send an enquiry</h4>
                 <p className="mt-2 text-sm leading-6 text-slate-400">
-                  Share your requirement and your email application will open with a
-                  pre-filled message to our team.
+                  Share your requirement with our team directly. We will respond to the email address you provide.
                 </p>
 
                 <div className="mt-5 grid gap-4">
                   <input
                     type="text"
                     name="name"
+                    maxLength={100}
+                    disabled={isSending}
                     placeholder="Your name"
                     value={form.name}
                     onChange={handleChange}
@@ -402,6 +419,8 @@ export default function HynobeesWebsite() {
                   <input
                     type="email"
                     name="email"
+                    maxLength={254}
+                    disabled={isSending}
                     placeholder="Your email address"
                     value={form.email}
                     onChange={handleChange}
@@ -411,6 +430,8 @@ export default function HynobeesWebsite() {
                   <input
                     type="text"
                     name="company"
+                    maxLength={150}
+                    disabled={isSending}
                     placeholder="Company name"
                     value={form.company}
                     onChange={handleChange}
@@ -418,6 +439,8 @@ export default function HynobeesWebsite() {
                   />
                   <textarea
                     name="message"
+                    maxLength={4000}
+                    disabled={isSending}
                     placeholder="Tell us about your requirement"
                     value={form.message}
                     onChange={handleChange}
@@ -426,19 +449,36 @@ export default function HynobeesWebsite() {
                     required
                   />
 
+                  <p className="text-xs leading-5 text-slate-400">
+                    Your details will be used to respond to your enquiry. Please do not include passwords or other confidential information.
+                  </p>
+                  {enquirySiteKey ? (
+                    <Turnstile
+                      ref={verification}
+                      siteKey={enquirySiteKey}
+                      options={{ theme: "dark", size: "flexible", action: "enquiry" }}
+                      onSuccess={setToken}
+                      onExpire={() => setToken("")}
+                      onError={() => setToken("")}
+                    />
+                  ) : (
+                    <p role="status" className="text-sm text-slate-400">
+                      Online enquiries are temporarily unavailable. Please contact hr@hynobees.com.
+                    </p>
+                  )}
+                  {notice && (
+                    <p role={notice.kind === "error" ? "alert" : "status"} className={notice.kind === "error" ? "text-sm text-red-300" : "text-sm text-emerald-300"}>
+                      {notice.text}
+                    </p>
+                  )}
                   <div className="flex flex-col gap-3 sm:flex-row">
                     <button
                       type="submit"
-                      className="rounded-2xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:scale-[1.01]"
+                      disabled={isSending || !token || !enquirySiteKey}
+                      className="rounded-2xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 transition enabled:hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Send Enquiry
+                      {isSending ? "Sending…" : "Send Enquiry"}
                     </button>
-                    <a
-                      href={mailtoHref}
-                      className="rounded-2xl border border-white/10 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-white/5"
-                    >
-                      Open Email App
-                    </a>
                   </div>
                 </div>
               </form>
