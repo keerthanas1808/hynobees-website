@@ -5,6 +5,53 @@ import { isValidEmail } from "../shared/email.js";
 const RECIPIENT = "hr@hynobees.com";
 const DEFAULT_ORIGINS = "https://www.hynobees.com,https://hynobees.com";
 
+// Keep the acknowledgement strictly transactional and fixed-content: the
+// submitted address is its only visitor-controlled value. Never reflect
+// arbitrary enquiry text or attachments back to an unverified mailbox.
+function acknowledgementMail(from, email) {
+  return {
+    from: { name: "Hynobees", address: from },
+    to: email,
+    replyTo: RECIPIENT,
+    subject: "Thank you for contacting Hynobees",
+    text: [
+      "Hello,",
+      "",
+      "Thank you for contacting Hynobees. We have received your enquiry.",
+      "Our team will review your requirement and get back to you as soon as possible.",
+      "",
+      "If you have any additional questions, please reply to this email or contact hr@hynobees.com.",
+      "",
+      "Best regards,",
+      "Hynobees Team",
+      "Innovate. Connect. Thrive.",
+      "https://www.hynobees.com",
+      "",
+      "This is an automated acknowledgement. If you did not submit an enquiry, you can disregard this message.",
+    ].join("\n"),
+    html: `<!doctype html>
+<html lang="en"><body style="margin:0;padding:24px 12px;background:#f3f6f9;color:#172538;font-family:Arial,sans-serif;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #dfe6ee;border-radius:12px;overflow:hidden;">
+<tr><td style="background:#111525;padding:24px 28px;color:#75d9f3;font-size:26px;font-weight:bold;">Hyno<span style="color:#ffbf35;">bees</span>
+<div style="color:#ffffff;font-size:12px;font-weight:normal;margin-top:8px;">Innovate. Connect. Thrive.</div></td></tr>
+<tr><td style="height:4px;background:#ffbf35;font-size:1px;">&nbsp;</td></tr>
+<tr><td style="padding:28px;line-height:1.6;font-size:15px;">
+<h1 style="font-size:23px;margin:0 0 16px;color:#172538;">Thank you for contacting Hynobees</h1>
+<p>Hello,</p>
+<p>Thank you for contacting Hynobees. We have received your enquiry.</p>
+<p>Our team will review your requirement and get back to you as soon as possible.</p>
+<p>If you have any additional questions, please reply to this email or contact <a style="color:#126681;" href="mailto:hr@hynobees.com">hr@hynobees.com</a>.</p>
+<p>Best regards,<br><strong>Hynobees Team</strong><br><a style="color:#126681;" href="https://www.hynobees.com">www.hynobees.com</a></p>
+</td></tr>
+<tr><td style="background:#eaf1f5;padding:20px 28px;color:#42566c;font-size:12px;line-height:1.6;">This is an automated acknowledgement. If you did not submit an enquiry, you can disregard this message.</td></tr>
+</table></body></html>`,
+    headers: { "Auto-Submitted": "auto-replied" },
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  };
+}
+
+
 function parseFields(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const fields = {};
@@ -26,6 +73,7 @@ export function createEnquiryHandler({
   env = process.env,
   request = fetch,
   createTransport = nodemailer.createTransport,
+  warn = console.warn,
 } = {}) {
   return async function enquiry(req, res) {
     res.setHeader("Cache-Control", "no-store");
@@ -71,7 +119,7 @@ export function createEnquiryHandler({
         return res.status(403).json({ ok: false });
       }
 
-      // Visitor data cannot control the recipient or sender. Reply-To is validated.
+      // The HR notification has a fixed sender and recipient; its Reply-To is validated.
       const transport = createTransport({
         host: env.ENQUIRY_SMTP_HOST,
         port,
@@ -105,6 +153,17 @@ export function createEnquiryHandler({
         });
         if (!info.accepted?.some((email) => email.toLowerCase() === RECIPIENT)) {
           return res.status(502).json({ ok: false });
+        }
+        // The enquiry is already accepted by HR. A failed acknowledgement
+        // must not prompt the visitor to resend an already-received enquiry.
+        // Await delivery here so the serverless runtime cannot stop it early.
+        try {
+          const acknowledgement = await transport.sendMail(acknowledgementMail(from, fields.email));
+          if (!acknowledgement.accepted?.some((email) => email.toLowerCase() === fields.email.toLowerCase())) {
+            warn("Website enquiry acknowledgement was not accepted by SMTP.");
+          }
+        } catch {
+          warn("Website enquiry acknowledgement could not be confirmed.");
         }
         return res.status(200).json({ ok: true });
       } finally {
