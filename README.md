@@ -74,7 +74,7 @@ export default defineConfig([
 
 ## Direct website enquiries
 
-The contact form sends a JSON POST to the same-origin `/api/enquiry` server function, rather than opening an email composer. Accepted messages are delivered to **hr@hynobees.com** from an authorized SMTP mailbox, with the visitor's validated email as Reply-To. The website shows success only after the SMTP server accepts the recipient; failure retains the form values. The endpoint requires server-validated Cloudflare Turnstile before sending.
+The contact form sends a JSON POST to the same-origin `/api/enquiry` server function, rather than opening an email composer. Accepted messages are delivered to **hr@hynobees.com** from an authorized SMTP mailbox, with the visitor's validated email as Reply-To. The website shows success only after the SMTP server accepts the recipient; failure retains the form values. The endpoint requires server-validated Cloudflare Turnstile before sending. After the HR notification is accepted by SMTP, the same authorized Zoho sender automatically sends a fixed, branded thank-you email (HTML and plain text) to the validated visitor email, with Reply-To set to hr@hynobees.com. No new environment variables are required. The acknowledgement excludes visitor-entered enquiry text and other personal details. If it is rejected or fails, an operational warning is logged without credentials or personal information, and the website still confirms the already-accepted HR enquiry. Acknowledgements are best-effort; SMTP acceptance is not a guarantee of inbox delivery and there is no automatic retry.
 
 ### Deployment (Vercel Node.js Functions or equivalent server support)
 
@@ -95,7 +95,7 @@ The contact form sends a JSON POST to the same-origin `/api/enquiry` server func
 
 Only the site key uses the public VITE prefix. Keep all other values server-only; never commit a populated environment file, place credentials in a frontend variable, or share them in chat. Use an authorized mailbox and a revocable app password if supported by your Zoho account. The recipient is fixed in the server code.
 
-4. Test using a preview deployment with the correct widget hostname and allowed origin. Verify one authorized synthetic enquiry arrives in HR mail, Reply-To is the test sender, and a failed submit doesn't claim success. The SMTP connection must work on the deployed host; Vercel recommends HTTP mail APIs when outgoing SMTP has reliability issues. If SMTP fails on the chosen host, configure an approved HTTP delivery backend before production rather than bypassing TLS.
+4. Test using a preview deployment with the correct widget hostname and allowed origin. Verify one authorized synthetic enquiry arrives in HR mail, Reply-To is the test sender, and the test sender receives the acknowledgement with Reply-To set to HR. Check that a failed HR submit does not send an acknowledgement or claim success. The SMTP connection must work on the deployed host; Vercel recommends HTTP mail APIs when outgoing SMTP has reliability issues. If SMTP fails on the chosen host, configure an approved HTTP delivery backend before production rather than bypassing TLS.
 5. Do not merge or activate on production until preview delivery is confirmed. Configure production variables and rebuild/redeploy the website. Without a site key, the form displays a temporary-unavailability message and the email address; no compose window opens.
 6. Apply an appropriate host-level request/rate limit in addition to challenge verification. Monitor mail abuse/delivery and review the company's privacy notice: submitted details go to Hynobees/its mail provider, and bot verification uses Cloudflare. Avoid collection of confidential information.
 
@@ -103,6 +103,6 @@ Official setup references: https://developers.cloudflare.com/turnstile/get-start
 
 ### Local testing
 
-Run `npm ci`, `npm run lint`, `npm run build` and `npm test`. Seven automated backend tests use mocked Turnstile and SMTP, not actual credentials or email. The ordinary `npm run dev` Vite frontend does not execute the server function; for full-stack local testing use the deployment host's development runtime (e.g. `npx vercel dev`) with a staging-only widget setup and authorized test mail settings. Never use production data in local tests.
+Run `npm ci`, `npm run lint`, `npm run build` and `npm test`. Automated backend tests use mocked Turnstile and SMTP, not actual credentials or email. The ordinary `npm run dev` Vite frontend does not execute the server function; for full-stack local testing use the deployment host's development runtime (e.g. `npx vercel dev`) with a staging-only widget setup and authorized test mail settings. Never use production data in local tests.
 
 The employee portal is independent of the enquiry form and requires no changes.
