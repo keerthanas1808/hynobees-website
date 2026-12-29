@@ -71,3 +71,12 @@ export default defineConfig([
   },
 ])
 ```
+
+
+## Employee Login
+
+The website displays a disabled Employee Login button by default. It has no clickable URL while disabled. The destination is fixed to `https://portal.hynobees.com`; the website never handles payroll authentication or records.
+
+Only after the separate payroll portal has been securely deployed, tested and approved, set the public build-time variable `VITE_EMPLOYEE_PORTAL_ENABLED=true` in the website hosting environment and rebuild/redeploy the React site. Unset the variable (or set it to `false`) and rebuild to disable the button again. This flag is a UI gate, not a security control for the portal itself.
+
+Do not put payroll application data, secrets, passwords or credentials into this public repository or any `VITE_` variable. The portal must independently enforce authentication and authorization.
