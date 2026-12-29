@@ -89,24 +89,35 @@ test("does not claim success after SMTP failure or rejection", async () => {
   }
 });
 
-test("optional phone accepts local and international formats and is included in the HR email", async () => {
-  for (const phone of ["+91 00000 00000", "+421 (000) 000-000", "0000000000"]) {
-    const r = await run({ body: { ...validBody, phone } });
+test("mobile validates national/international formats and includes normalized E.164 in the HR email", async () => {
+  for (const [phone, phoneCountry, expected] of [
+    ["81234 56789", "IN", "+918123456789"],
+    ["+91 81234-56789", "IN", "+918123456789"],
+    ["07400 123456", "GB", "+447400123456"],
+    ["2025550123", "US", "+12025550123"],
+    ["+44 7400 123456", undefined, "+447400123456"],
+  ]) {
+    const r = await run({ body: { ...validBody, phone, phoneCountry } });
     assert.equal(r.code, 200);
-    assert.ok(r.mail.text.includes("Phone: " + phone));
+    assert.ok(r.mail.text.includes("Phone: " + expected));
   }
 });
-test("missing or blank phone remains valid", async () => {
-  for (const body of [validBody, { ...validBody, phone: " " }]) {
+test("missing or blank phone remains valid regardless of country selector", async () => {
+  for (const body of [validBody, { ...validBody, phone: " ", phoneCountry: "ZZ" }]) {
     const r = await run({ body });
     assert.equal(r.code, 200);
     assert.ok(r.mail.text.includes("Phone: (not provided)"));
   }
 });
-test("rejects invalid phone values before sending", async () => {
-  for (const phone of ["123", "1234567890123456", "ABC1234567", "1234567\r\nHeader: injected", "1234567+123", " ".repeat(33), null, 1234567890]) {
-    const r = await run({ body: { ...validBody, phone } });
-    assert.equal(r.code, 400);
+test("rejects invalid, fixed-line-only, toll-free, mismatched country and injected phone values before sending", async () => {
+  for (const [phone, phoneCountry] of [
+    ["123", "IN"], ["0000000000", "IN"], ["044 23456789", "IN"], ["020 7946 0018", "GB"],
+    ["0800 111 1111", "GB"], ["+44 7400 123456", "IN"], ["8123456789", "ZZ"],
+    ["1234567\r\nHeader: injected", "IN"], ["ABC1234567", "IN"], [" ".repeat(33), "IN"],
+    [null, "IN"], [1234567890, "IN"],
+  ]) {
+    const r = await run({ body: { ...validBody, phone, phoneCountry } });
+    assert.equal(r.code, 400, String(phone));
     assert.equal(r.mail, undefined);
   }
 });

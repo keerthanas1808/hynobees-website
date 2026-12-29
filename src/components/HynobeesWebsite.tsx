@@ -1,10 +1,13 @@
 import React, { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import { getCountries, getCountryCallingCode } from "libphonenumber-js/max";
+import { normalizeMobile } from "../../shared/mobile.js";
 
 type FormState = {
   name: string;
   email: string;
   phone: string;
+  phoneCountry: string;
   company: string;
   message: string;
 };
@@ -121,11 +124,16 @@ const initialForm: FormState = {
   name: "",
   email: "",
   phone: "",
+  phoneCountry: "IN",
   company: "",
   message: "",
 };
 
 const enquirySiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
+const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+const phoneCountries = getCountries()
+  .map((code) => ({ code, name: countryNames.of(code) || code, dial: "+" + getCountryCallingCode(code) }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 export default function HynobeesWebsite() {
   const [form, setForm] = useState<FormState>(initialForm);
@@ -137,7 +145,7 @@ export default function HynobeesWebsite() {
   const submitInFlight = useRef(false);
 
   const handleChange = (
-    event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+    event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => {
     const { name, value } = event.target;
     setForm((prev) => ({ ...prev, [name]: value }));
@@ -146,9 +154,9 @@ export default function HynobeesWebsite() {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!token || !enquirySiteKey || submitInFlight.current) return;
-    const phone = form.phone.trim();
-    if (phone && (!/^\+?[0-9() .-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, "")))) {
-      setNotice({ kind: "error", text: "Please enter a valid phone number with 7–15 digits, including country code if needed." });
+    const phone = normalizeMobile(form.phone, form.phoneCountry);
+    if (phone === null) {
+      setNotice({ kind: "error", text: "Please enter a valid mobile number for the selected country, or leave it blank." });
       return;
     }
     submitInFlight.current = true;
@@ -158,7 +166,7 @@ export default function HynobeesWebsite() {
       const response = await fetch("/api/enquiry", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ ...form, token }),
+        body: JSON.stringify({ ...form, phone, token }),
         signal: AbortSignal.timeout(30000),
       });
       const result = await response.json();
@@ -434,18 +442,41 @@ export default function HynobeesWebsite() {
                     className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
                     required
                   />
-                  <input
-                    type="tel"
-                    name="phone"
-                    autoComplete="tel"
-                    maxLength={32}
-                    disabled={isSending}
-                    aria-label="Phone number (optional)"
-                    placeholder="Phone number with country code (optional)"
-                    value={form.phone}
-                    onChange={handleChange}
-                    className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
-                  />
+                  <div className="grid min-w-0 gap-2">
+                    <label htmlFor="enquiry-phone" className="text-sm text-slate-300">
+                      Mobile number (optional)
+                    </label>
+                    <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+                      <select
+                        name="phoneCountry"
+                        aria-label="Country calling code"
+                        autoComplete="country"
+                        disabled={isSending}
+                        value={form.phoneCountry}
+                        onChange={handleChange}
+                        className="min-w-0 w-full rounded-2xl border border-white/10 bg-slate-900 px-3 py-3 text-sm text-white outline-none focus:border-cyan-400/50"
+                      >
+                        {phoneCountries.map((country) => (
+                          <option key={country.code} value={country.code}>
+                            {country.name} ({country.dial})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        id="enquiry-phone"
+                        type="tel"
+                        name="phone"
+                        autoComplete="tel-national"
+                        inputMode="tel"
+                        maxLength={32}
+                        disabled={isSending}
+                        placeholder="Mobile number"
+                        value={form.phone}
+                        onChange={handleChange}
+                        className="min-w-0 w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
+                      />
+                    </div>
+                  </div>
                   <input
                     type="text"
                     name="company"
