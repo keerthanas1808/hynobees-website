@@ -1,7 +1,8 @@
 import nodemailer from "nodemailer";
+import { normalizeMobile } from "../shared/mobile.js";
+import { isValidEmail } from "../shared/email.js";
 
 const RECIPIENT = "hr@hynobees.com";
-const EMAIL = /^[^\s@<>(),;:\\"\[\]]+@[^\s@<>(),;:\\"\[\]]+\.[^\s@<>(),;:\\"\[\]]+$/;
 const DEFAULT_ORIGINS = "https://www.hynobees.com,https://hynobees.com";
 
 function parseFields(body) {
@@ -12,12 +13,11 @@ function parseFields(body) {
     if (typeof raw !== "string" || raw.length > max) return null;
     fields[name] = raw.trim();
   }
-  // Allow older clients to omit the optional phone field.
-  const rawPhone = body.phone === undefined ? "" : body.phone;
-  if (typeof rawPhone !== "string" || rawPhone.length > 32 || /[\x00-\x1f\x7f]/.test(rawPhone)) return null;
-  fields.phone = rawPhone.trim();
-  if (fields.phone && (!/^\+?[0-9() .-]+$/.test(fields.phone) || !/^\d{7,15}$/.test(fields.phone.replace(/\D/g, "")))) return null;
-  if (!fields.name || !EMAIL.test(fields.email) || !fields.message || !fields.token) return null;
+  // Phone is optional. Older cached clients without a selector can still submit a valid international or Indian mobile number.
+  const phone = normalizeMobile(body.phone === undefined ? "" : body.phone, body.phoneCountry);
+  if (phone === null) return null;
+  fields.phone = phone;
+  if (!fields.name || !isValidEmail(fields.email) || !fields.message || !fields.token) return null;
   if ([fields.name, fields.email, fields.company].some((s) => /[\x00-\x1f\x7f]/.test(s))) return null;
   return fields;
 }
@@ -53,7 +53,7 @@ export function createEnquiryHandler({
     const user = env.ENQUIRY_SMTP_USER;
     const from = env.ENQUIRY_SMTP_FROM || user;
     if (!env.TURNSTILE_SECRET_KEY || !env.ENQUIRY_SMTP_HOST || !user || !env.ENQUIRY_SMTP_PASSWORD ||
-        !EMAIL.test(from || "") || ![465, 587].includes(port)) {
+        !isValidEmail(from) || ![465, 587].includes(port)) {
       return res.status(503).json({ ok: false });
     }
 

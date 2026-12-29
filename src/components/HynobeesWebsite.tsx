@@ -1,10 +1,14 @@
 import React, { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import { getCountries, getCountryCallingCode } from "libphonenumber-js/max";
+import { normalizeMobile } from "../../shared/mobile.js";
+import { isValidEmail } from "../../shared/email.js";
 
 type FormState = {
   name: string;
   email: string;
   phone: string;
+  phoneCountry: string;
   company: string;
   message: string;
 };
@@ -121,14 +125,22 @@ const initialForm: FormState = {
   name: "",
   email: "",
   phone: "",
+  phoneCountry: "IN",
   company: "",
   message: "",
 };
 
 const enquirySiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
+const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+const phoneCountries = getCountries()
+  .map((code) => ({ code, name: countryNames.of(code) || code, dial: "+" + getCountryCallingCode(code) }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 export default function HynobeesWebsite() {
   const [form, setForm] = useState<FormState>(initialForm);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const emailError = (emailTouched || form.email.length > 0) && !isValidEmail(form.email);
+  const phoneError = normalizeMobile(form.phone, form.phoneCountry) === null;
 
   const [token, setToken] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -137,7 +149,7 @@ export default function HynobeesWebsite() {
   const submitInFlight = useRef(false);
 
   const handleChange = (
-    event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+    event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => {
     const { name, value } = event.target;
     setForm((prev) => ({ ...prev, [name]: value }));
@@ -145,12 +157,13 @@ export default function HynobeesWebsite() {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!token || !enquirySiteKey || submitInFlight.current) return;
-    const phone = form.phone.trim();
-    if (phone && (!/^\+?[0-9() .-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, "")))) {
-      setNotice({ kind: "error", text: "Please enter a valid phone number with 7–15 digits, including country code if needed." });
+    setEmailTouched(true);
+    const phone = normalizeMobile(form.phone, form.phoneCountry);
+    if (!isValidEmail(form.email) || phone === null) {
+      setNotice(null);
       return;
     }
+    if (!token || !enquirySiteKey || submitInFlight.current) return;
     submitInFlight.current = true;
     setIsSending(true);
     setNotice(null);
@@ -158,7 +171,7 @@ export default function HynobeesWebsite() {
       const response = await fetch("/api/enquiry", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ ...form, token }),
+        body: JSON.stringify({ ...form, email: form.email.trim(), phone, token }),
         signal: AbortSignal.timeout(30000),
       });
       const result = await response.json();
@@ -167,6 +180,7 @@ export default function HynobeesWebsite() {
         return;
       }
       setForm(initialForm);
+      setEmailTouched(false);
       setNotice({ kind: "success", text: "Thank you! Your enquiry has been sent. Our team will contact you soon." });
     } catch {
       setNotice({ kind: "error", text: "Your enquiry could not be confirmed. Please try again or email hr@hynobees.com." });
@@ -423,29 +437,74 @@ export default function HynobeesWebsite() {
                     className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
                     required
                   />
-                  <input
-                    type="email"
-                    name="email"
-                    maxLength={254}
-                    disabled={isSending}
-                    placeholder="Your email address"
-                    value={form.email}
-                    onChange={handleChange}
-                    className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
-                    required
-                  />
-                  <input
-                    type="tel"
-                    name="phone"
-                    autoComplete="tel"
-                    maxLength={32}
-                    disabled={isSending}
-                    aria-label="Phone number (optional)"
-                    placeholder="Phone number with country code (optional)"
-                    value={form.phone}
-                    onChange={handleChange}
-                    className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
-                  />
+                  <div className="grid min-w-0 gap-1.5">
+                    <input
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      aria-label="Your email address"
+                      aria-invalid={emailError}
+                      aria-describedby={emailError ? "enquiry-email-error" : undefined}
+                      maxLength={254}
+                      disabled={isSending}
+                      placeholder="Your email address"
+                      value={form.email}
+                      onChange={handleChange}
+                      onBlur={() => setEmailTouched(true)}
+                      onInvalid={() => setEmailTouched(true)}
+                      className={`w-full rounded-2xl border px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 ${emailError ? "border-red-500 bg-red-500/10 focus:border-red-400 focus:ring-1 focus:ring-red-500" : "border-white/10 bg-white/5 focus:border-cyan-400/50"}`}
+                      required
+                    />
+                    {emailError && (
+                      <p id="enquiry-email-error" className="text-xs text-red-300" aria-live="polite">
+                        {form.email.trim() ? "Please enter a valid email address (e.g. name@example.com)." : "Email address is required."}
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid min-w-0 gap-2">
+                    <label htmlFor="enquiry-phone" className="text-sm text-slate-300">
+                      Mobile number (optional)
+                    </label>
+                    <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+                      <select
+                        name="phoneCountry"
+                        aria-label="Country calling code"
+                        aria-invalid={phoneError}
+                        aria-describedby={phoneError ? "enquiry-phone-error" : undefined}
+                        autoComplete="country"
+                        disabled={isSending}
+                        value={form.phoneCountry}
+                        onChange={handleChange}
+                        className={`min-w-0 w-full rounded-2xl border bg-slate-900 px-3 py-3 text-sm text-white outline-none ${phoneError ? "border-red-500 focus:border-red-400 focus:ring-1 focus:ring-red-500" : "border-white/10 focus:border-cyan-400/50"}`}
+                      >
+                        {phoneCountries.map((country) => (
+                          <option key={country.code} value={country.code}>
+                            {country.name} ({country.dial})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        id="enquiry-phone"
+                        type="tel"
+                        name="phone"
+                        aria-invalid={phoneError}
+                        aria-describedby={phoneError ? "enquiry-phone-error" : undefined}
+                        autoComplete="tel-national"
+                        inputMode="tel"
+                        maxLength={32}
+                        disabled={isSending}
+                        placeholder="Mobile number"
+                        value={form.phone}
+                        onChange={handleChange}
+                        className={`min-w-0 w-full rounded-2xl border px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 ${phoneError ? "border-red-500 bg-red-500/10 focus:border-red-400 focus:ring-1 focus:ring-red-500" : "border-white/10 bg-white/5 focus:border-cyan-400/50"}`}
+                      />
+                    </div>
+                    {phoneError && (
+                      <p id="enquiry-phone-error" className="text-xs text-red-300" aria-live="polite">
+                        Please enter a valid mobile number for the selected country, or leave it blank.
+                      </p>
+                    )}
+                  </div>
                   <input
                     type="text"
                     name="company"
