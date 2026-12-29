@@ -1,0 +1,90 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createEnquiryHandler } from "../server/enquiry.js";
+
+const config = {
+  TURNSTILE_SECRET_KEY: "test-only-placeholder",
+  ENQUIRY_SMTP_HOST: "smtp.example.invalid",
+  ENQUIRY_SMTP_PORT: "465",
+  ENQUIRY_SMTP_USER: "sender@example.invalid",
+  ENQUIRY_SMTP_PASSWORD: "test-only-placeholder",
+};
+const validBody = { name: "Test Visitor", email: "visitor@example.invalid", company: "Test Company", message: "Synthetic enquiry", token: "test-token" };
+
+async function run({ body = validBody, method = "POST", origin = "https://www.hynobees.com", contentType = "application/json", env = config, claim = { success: true, hostname: "www.hynobees.com", action: "enquiry" }, fail = false, accepted = ["hr@hynobees.com"] } = {}) {
+  let response;
+  let mail;
+  let options;
+  let verified = false;
+  const handler = createEnquiryHandler({
+    env,
+    request: async (url, props) => {
+      assert.equal(url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
+      assert.equal(props.body.get("response"), "test-token");
+      verified = true;
+      return { ok: true, json: async () => claim };
+    },
+    createTransport: (smtp) => {
+      options = smtp;
+      return { sendMail: async (value) => {
+        mail = value;
+        if (fail) throw new Error("secret must not be leaked");
+        return { accepted };
+      }, close() {} };
+    },
+  });
+  const res = {
+    setHeader() {},
+    status(code) { response = { code }; return this; },
+    json(payload) { response.payload = payload; return this; },
+  };
+  await handler({ method, headers: { origin, "content-type": contentType }, body }, res);
+  return { ...response, mail, options, verified };
+}
+test("valid submission uses fixed recipient and visitor reply-to, confirms after SMTP acceptance", async () => {
+  const result = await run({ body: { ...validBody, to: "wrong@example.invalid", from: "wrong@example.invalid" } });
+  assert.equal(result.code, 200);
+  assert.deepEqual(result.payload, { ok: true });
+  assert.equal(result.mail.to, "hr@hynobees.com");
+  assert.equal(result.mail.replyTo, validBody.email);
+  assert.ok(result.mail.text.includes(validBody.message));
+  assert.equal(result.options.secure, true);
+  assert.equal(result.options.tls.rejectUnauthorized, true);
+});
+test("port 587 requires STARTTLS", async () => {
+  const result = await run({ env: { ...config, ENQUIRY_SMTP_PORT: "587" } });
+  assert.equal(result.code, 200);
+  assert.equal(result.options.secure, false);
+  assert.equal(result.options.requireTLS, true);
+});
+test("rejects missing configuration before email", async () => {
+  const r = await run({ env: {} });
+  assert.equal(r.code, 503);
+  assert.equal(r.mail, undefined);
+  assert.equal(r.verified, false);
+});
+test("rejects other methods and origins", async () => {
+  assert.equal((await run({ method: "GET" })).code, 405);
+  assert.equal((await run({ origin: "https://example.invalid" })).code, 403);
+  assert.equal((await run({ contentType: "text/plain" })).code, 415);
+});
+test("rejects empty, invalid, oversized fields and header injection", async () => {
+  for (const patch of [{ email: "invalid" }, { email: "a@example.invalid\r\nBCC: evil@example.invalid" }, { token: "" }, { message: "" }, { message: "a".repeat(4001) }, { name: "a\nb" }]) {
+    const r = await run({ body: { ...validBody, ...patch } });
+    assert.equal(r.code, 400);
+    assert.equal(r.mail, undefined);
+  }
+});
+test("rejects bad challenge, wrong hostname, or action", async () => {
+  for (const claim of [{ success: false }, { success: true, hostname: "other.example.invalid", action: "enquiry" }, { success: true, hostname: "www.hynobees.com", action: "other" }]) {
+    const r = await run({ claim });
+    assert.equal(r.code, 403);
+    assert.equal(r.mail, undefined);
+  }
+});
+test("does not claim success after SMTP failure or rejection", async () => {
+  for (const r of [await run({ fail: true }), await run({ accepted: [] })]) {
+    assert.equal(r.code, 502);
+    assert.deepEqual(r.payload, { ok: false });
+  }
+});
