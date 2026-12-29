@@ -88,3 +88,25 @@ test("does not claim success after SMTP failure or rejection", async () => {
     assert.deepEqual(r.payload, { ok: false });
   }
 });
+
+test("optional phone accepts local and international formats and is included in the HR email", async () => {
+  for (const phone of ["+91 00000 00000", "+421 (000) 000-000", "0000000000"]) {
+    const r = await run({ body: { ...validBody, phone } });
+    assert.equal(r.code, 200);
+    assert.ok(r.mail.text.includes("Phone: " + phone));
+  }
+});
+test("missing or blank phone remains valid", async () => {
+  for (const body of [validBody, { ...validBody, phone: " " }]) {
+    const r = await run({ body });
+    assert.equal(r.code, 200);
+    assert.ok(r.mail.text.includes("Phone: (not provided)"));
+  }
+});
+test("rejects invalid phone values before sending", async () => {
+  for (const phone of ["123", "1234567890123456", "ABC1234567", "1234567\r\nHeader: injected", "1234567+123", " ".repeat(33), null, 1234567890]) {
+    const r = await run({ body: { ...validBody, phone } });
+    assert.equal(r.code, 400);
+    assert.equal(r.mail, undefined);
+  }
+});

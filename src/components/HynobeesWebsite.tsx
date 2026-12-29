@@ -4,6 +4,7 @@ import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 type FormState = {
   name: string;
   email: string;
+  phone: string;
   company: string;
   message: string;
 };
@@ -119,6 +120,7 @@ const quickFacts: Array<{ title: string; detail: string }> = [
 const initialForm: FormState = {
   name: "",
   email: "",
+  phone: "",
   company: "",
   message: "",
 };
@@ -144,6 +146,11 @@ export default function HynobeesWebsite() {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!token || !enquirySiteKey || submitInFlight.current) return;
+    const phone = form.phone.trim();
+    if (phone && (!/^\+?[0-9() .-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, "")))) {
+      setNotice({ kind: "error", text: "Please enter a valid phone number with 7–15 digits, including country code if needed." });
+      return;
+    }
     submitInFlight.current = true;
     setIsSending(true);
     setNotice(null);
@@ -401,7 +408,7 @@ export default function HynobeesWebsite() {
               >
                 <h4 className="text-xl font-semibold text-white">Send an enquiry</h4>
                 <p className="mt-2 text-sm leading-6 text-slate-400">
-                  Share your requirement with our team directly. We will respond to the email address you provide.
+                  Share your requirement with our team directly. We will respond to the contact details you provide.
                 </p>
 
                 <div className="mt-5 grid gap-4">
@@ -426,6 +433,18 @@ export default function HynobeesWebsite() {
                     onChange={handleChange}
                     className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
                     required
+                  />
+                  <input
+                    type="tel"
+                    name="phone"
+                    autoComplete="tel"
+                    maxLength={32}
+                    disabled={isSending}
+                    aria-label="Phone number (optional)"
+                    placeholder="Phone number with country code (optional)"
+                    value={form.phone}
+                    onChange={handleChange}
+                    className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
                   />
                   <input
                     type="text"
